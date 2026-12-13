@@ -270,6 +270,11 @@ class LowSpecConfigGenerator {
                 put("BOX64_NOBANNER", "1", "No banner text in the game log.")
                 put("BOX64_LOG", if (request.diagnostics) "2" else "0", "Log level; 0 keeps normal runs quiet.")
                 put("BOX64_MMAP32", "1", "32-bit friendly mappings help Wine WOW64.")
+                put(
+                    "BOX64_LD_LIBRARY_PATH",
+                    "${request.paths.stackRoot}/box64-x86-libs/usr/lib/box64-x86_64-linux-gnu",
+                    "x86_64 libraries that Wine and its Unix modules load through Box64.",
+                )
             }
 
             TranslationBackend.FEX -> {

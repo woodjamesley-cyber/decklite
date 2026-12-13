@@ -44,6 +44,7 @@ object EnvVarDictionary {
         EnvVarSpec("BOX64_NOBANNER", "Box64", BOX64_DOC, setOf("0", "1")),
         EnvVarSpec("BOX64_LOG", "Box64", BOX64_DOC, range(0, 3)),
         EnvVarSpec("BOX64_MMAP32", "Box64", BOX64_DOC, setOf("0", "1")),
+        EnvVarSpec("BOX64_LD_LIBRARY_PATH", "Box64", BOX64_DOC),
 
         EnvVarSpec("FEX_ROOTFS", "FEX-Emu", FEX_DOC),
         EnvVarSpec("FEX_MULTIBLOCK", "FEX-Emu", FEX_DOC, setOf("0", "1")),
