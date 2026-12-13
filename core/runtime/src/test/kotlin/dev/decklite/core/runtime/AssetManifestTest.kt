@@ -25,12 +25,23 @@ class AssetManifestTest {
     }
 
     @Test
-    fun `rootfs entry is the alpine minirootfs`() {
+    fun `rootfs entry is the pinned debian layer`() {
         val rootfs = AssetManifest.ROOTFS
         assertEquals(AssetManifest.ROOTFS_ASSET_ID, rootfs.id)
-        assertTrue(rootfs.url.contains("alpinelinux.org"))
+        assertTrue(rootfs.url.startsWith("https://registry-1.docker.io/"))
+        assertTrue(rootfs.url.endsWith(AssetManifest.ROOTFS_LAYER_DIGEST))
+        assertEquals(AssetManifest.ROOTFS_LAYER_DIGEST, rootfs.sha256)
         assertTrue(rootfs.fileName.endsWith(".tar.gz"))
         assertEquals(rootfs, AssetManifest.byId(AssetManifest.ROOTFS_ASSET_ID))
+    }
+
+    @Test
+    fun `rootfs uses https registry credentials for the debian repository`() {
+        val credentials = AssetManifest.ROOTFS.credentials
+        assertTrue(credentials != null)
+        assertTrue(credentials!!.tokenUrl.startsWith("https://auth.docker.io/"))
+        assertEquals("library/debian", credentials.scope)
+        assertTrue(AssetManifest.ROOTFS_IMAGE.startsWith("library/debian@sha256:"))
     }
 
     @Test

@@ -8,13 +8,17 @@ import okio.Buffer
 
 /**
  * Local HTTP server for downloader tests. It supports Range requests, fails the first
- * request on demand, and can serve different bytes than the ones the spec pins.
+ * request on demand, serves different bytes than the ones the spec pins, and answers the
+ * registry token endpoint so the Authorization path can be tested.
  */
 class TestAssetServer(private val payload: ByteArray) : AutoCloseable {
 
     private val server = MockWebServer()
 
     val rangeRequests = ArrayList<String?>()
+
+    /** Authorization header of every blob request, in order. */
+    val authorizationHeaders = ArrayList<String?>()
 
     @Volatile
     var failFirstRequest: Boolean = false
@@ -26,16 +30,31 @@ class TestAssetServer(private val payload: ByteArray) : AutoCloseable {
     @Volatile
     var ignoreRange: Boolean = false
 
+    /** When set, the token endpoint answers this HTTP code instead of a token. */
+    @Volatile
+    var tokenFailureCode: Int? = null
+
     private var servedRequests = 0
 
     val url: String
         get() = server.url("/rootfs.tar.gz").toString()
 
+    val tokenUrl: String
+        get() = server.url("/token").toString()
+
     init {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path?.startsWith("/token") == true) {
+                    tokenFailureCode?.let { return MockResponse().setResponseCode(it) }
+                    return MockResponse().setBody("{\"token\":\"test-token\"}")
+                }
+
                 val range = request.getHeader("Range")
                 synchronized(rangeRequests) { rangeRequests += range }
+                synchronized(authorizationHeaders) {
+                    authorizationHeaders += request.getHeader("Authorization")
+                }
 
                 val fail = synchronized(this@TestAssetServer) {
                     val result = failFirstRequest && servedRequests == 0
