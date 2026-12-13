@@ -4,7 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
-import dev.decklite.ui.DiagnosticsScreen
+import dev.decklite.ui.DeckLiteApp
 
 class MainActivity : ComponentActivity() {
 
@@ -13,7 +13,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            DiagnosticsScreen(viewModel)
+            DeckLiteApp(viewModel)
         }
     }
 }
