@@ -2,17 +2,20 @@ package dev.decklite.core.runtime.archive
 
 import java.io.BufferedInputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Paths
 import java.util.zip.GZIPInputStream
+import org.tukaani.xz.XZInputStream
 
 class ArchiveSecurityException(message: String) : IOException(message)
 
 /**
- * Extracts a `.tar.gz` into a directory.
+ * Extracts a tar archive into a directory. The compression is detected from the first
+ * bytes, so a plain tar, a `.tar.gz` and a `.tar.xz` all use the same safe path.
  *
  * Safety rules:
  *  - an entry path that is absolute or that resolves outside [destination] is rejected;
@@ -20,9 +23,9 @@ class ArchiveSecurityException(message: String) : IOException(message)
  *  - hard links must point inside [destination];
  *  - device nodes, FIFOs and sockets are skipped and counted, because an app cannot create them.
  *
- * The gzip stream itself is integrity checked by [GZIPInputStream] (CRC32 and length).
+ * The gzip or xz stream itself is integrity checked by its decoder (CRC32/CRC64 and length).
  */
-class TarGzExtractor {
+class TarExtractor {
 
     data class Result(
         val files: Int,
@@ -36,11 +39,10 @@ class TarGzExtractor {
 
     fun extract(archive: File, destination: File): Result {
         if (!archive.isFile) throw IOException("Archive ${archive.absolutePath} does not exist")
-        GZIPInputStream(BufferedInputStream(archive.inputStream(), BUFFER)).use { stream ->
-            return extract(stream, destination)
-        }
+        open(archive).use { stream -> return extract(stream, destination) }
     }
 
+    /** [compressed] must already be decompressed; use [extract] for a file on disk. */
     fun extract(compressed: InputStream, destination: File): Result {
         destination.mkdirs()
         if (!destination.isDirectory) {
@@ -141,6 +143,25 @@ class TarGzExtractor {
             bytesWritten = written,
             skippedEntries = skippedEntries.take(20),
         )
+    }
+
+    private fun open(archive: File): InputStream {
+        val input = BufferedInputStream(FileInputStream(archive), BUFFER)
+        input.mark(6)
+        val magic = ByteArray(6)
+        val read = input.read(magic)
+        input.reset()
+        return when {
+            read >= 2 && magic[0] == 0x1f.toByte() && magic[1] == 0x8b.toByte() ->
+                GZIPInputStream(input, BUFFER)
+
+            read >= 6 && magic[0] == 0xfd.toByte() && magic[1] == 0x37.toByte() &&
+                magic[2] == 0x7a.toByte() && magic[3] == 0x58.toByte() &&
+                magic[4] == 0x5a.toByte() && magic[5] == 0x00.toByte() ->
+                XZInputStream(input)
+
+            else -> input
+        }
     }
 
     private fun resolveInside(root: File, entryName: String): File {
