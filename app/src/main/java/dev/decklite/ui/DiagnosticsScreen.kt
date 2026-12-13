@@ -27,18 +27,85 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.decklite.DeckLiteViewModel
 import dev.decklite.UiState
 import dev.decklite.core.config.model.HardwareProfile
+import dev.decklite.core.runtime.install.InstallProgress
+import dev.decklite.core.runtime.install.RuntimeState
 
 @Composable
 fun DiagnosticsScreen(viewModel: DeckLiteViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val runtime by viewModel.runtimeState.collectAsStateWithLifecycle()
+    val installProgress by viewModel.installProgress.collectAsStateWithLifecycle()
+    val probeOutput by viewModel.probeOutput.collectAsStateWithLifecycle()
+
     MaterialTheme(colorScheme = darkColorScheme()) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             when (val current = state) {
                 UiState.Loading -> Loading()
                 is UiState.Failed -> Failure(current.message, viewModel::refresh)
-                is UiState.Ready -> Profile(current, viewModel::refresh)
+                is UiState.Ready -> Profile(
+                    state = current,
+                    runtime = runtime,
+                    installProgress = installProgress,
+                    probeOutput = probeOutput,
+                    onRefresh = viewModel::refresh,
+                    onInstall = viewModel::installRuntime,
+                    onProbe = viewModel::probeRuntime,
+                    onStop = viewModel::stopRuntime,
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun RuntimeSection(
+    runtime: RuntimeState,
+    installProgress: InstallProgress?,
+    probeOutput: List<String>,
+    onInstall: () -> Unit,
+    onProbe: () -> Unit,
+    onStop: () -> Unit,
+) = Column {
+    Section("Linux runtime")
+    val installed = runtime is RuntimeState.Ready
+    KeyValue(
+        "State",
+        when (val current = runtime) {
+            RuntimeState.NotInstalled -> "not installed"
+            is RuntimeState.Ready -> "installed (${current.marker.fileCount} files)"
+            is RuntimeState.Broken -> "broken"
+        },
+    )
+    if (runtime is RuntimeState.Broken) {
+        Text(
+            text = runtime.reason,
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+    installProgress?.let { progress ->
+        Text(
+            text = "${progress.phase.name.lowercase()}: ${progress.detail} (${(progress.fraction * 100).toInt()}%)",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = onInstall, enabled = installProgress == null) {
+            Text(if (installed) "Reinstall runtime" else "Install runtime")
+        }
+        TextButton(onClick = onProbe, enabled = installed && installProgress == null) {
+            Text("Test PRoot")
+        }
+        TextButton(onClick = onStop, enabled = installProgress == null) { Text("Stop") }
+    }
+    probeOutput.takeLast(8).forEach { line ->
+        Text(
+            text = line,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 11.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -64,7 +131,16 @@ private fun Failure(message: String, onRetry: () -> Unit) {
 }
 
 @Composable
-private fun Profile(state: UiState.Ready, onRefresh: () -> Unit) {
+private fun Profile(
+    state: UiState.Ready,
+    runtime: RuntimeState,
+    installProgress: InstallProgress?,
+    probeOutput: List<String>,
+    onRefresh: () -> Unit,
+    onInstall: () -> Unit,
+    onProbe: () -> Unit,
+    onStop: () -> Unit,
+) {
     val profile = state.profile
     val config = state.config
     LazyColumn(
@@ -78,17 +154,29 @@ private fun Profile(state: UiState.Ready, onRefresh: () -> Unit) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("DeckLite · Phase 1 diagnostics", style = MaterialTheme.typography.headlineSmall)
+                Text("DeckLite · Diagnostics", style = MaterialTheme.typography.headlineSmall)
                 TextButton(onClick = onRefresh) { Text("Refresh") }
             }
         }
         item {
-            Section("Device class")
-            KeyValue("Capability", config.capability.name)
-            KeyValue("Preset in use", config.memory.preset.name)
-            KeyValue("Translation", config.engine.translator.label)
-            KeyValue("Graphics", config.engine.graphics.label)
-            KeyValue("DXVK", config.engine.dxvkRelease?.tag ?: "not supported")
+            Column {
+                Section("Device class")
+                KeyValue("Capability", config.capability.name)
+                KeyValue("Preset in use", config.memory.preset.name)
+                KeyValue("Translation", config.engine.translator.label)
+                KeyValue("Graphics", config.engine.graphics.label)
+                KeyValue("DXVK", config.engine.dxvkRelease?.tag ?: "not supported")
+            }
+        }
+        item {
+            RuntimeSection(
+                runtime = runtime,
+                installProgress = installProgress,
+                probeOutput = probeOutput,
+                onInstall = onInstall,
+                onProbe = onProbe,
+                onStop = onStop,
+            )
         }
         item { Section("Detected hardware") }
         items(hardwareRows(profile)) { row -> KeyValue(row.first, row.second) }
