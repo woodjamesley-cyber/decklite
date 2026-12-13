@@ -17,6 +17,11 @@ data class RuntimeLayout(
     val logsDir: File = File(baseDir, "logs")
     val markerFile: File = File(baseDir, "rootfs/guest.installed.json")
     val guestHomeDir: File = File(baseDir, "guest-home")
+    val stackDir: File = File(baseDir, "stack")
+
+    fun stackComponentDir(id: String): File = File(stackDir, id)
+
+    fun stackStagingDir(id: String): File = File(stackDir, "$id.staging")
 
     /** PRoot is executed from the native library directory; Android blocks execution from data. */
     val prootBinary: File = File(nativeLibraryDir, "libproot.so")
@@ -28,7 +33,7 @@ data class RuntimeLayout(
         prootBinary.isFile && prootLoader.isFile && tallocLibrary.isFile && shmLibrary.isFile
 
     fun ensureDirectories() {
-        listOf(baseDir, rootfsDir.parentFile, downloadsDir, tmpDir, logsDir, guestHomeDir)
+        listOf(baseDir, rootfsDir.parentFile, downloadsDir, tmpDir, logsDir, guestHomeDir, stackDir)
             .filterNotNull()
             .forEach { it.mkdirs() }
     }

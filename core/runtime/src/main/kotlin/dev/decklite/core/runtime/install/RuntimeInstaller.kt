@@ -1,6 +1,6 @@
 package dev.decklite.core.runtime.install
 
-import dev.decklite.core.runtime.archive.TarGzExtractor
+import dev.decklite.core.runtime.archive.TarExtractor
 import dev.decklite.core.runtime.asset.AssetManifest
 import dev.decklite.core.runtime.asset.AssetSpec
 import dev.decklite.core.runtime.net.DownloadProgress
@@ -23,7 +23,7 @@ class InsufficientStorageException(message: String) : IOException(message)
 class RuntimeInstaller(
     private val layout: RuntimeLayout,
     private val downloader: ResumableDownloader,
-    private val extractor: TarGzExtractor = TarGzExtractor(),
+    private val extractor: TarExtractor = TarExtractor(),
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val rootfsAsset: AssetSpec = AssetManifest.ROOTFS,
 ) {
