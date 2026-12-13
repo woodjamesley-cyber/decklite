@@ -9,6 +9,11 @@ import dev.decklite.core.runtime.net.ResumableDownloader
 import dev.decklite.core.runtime.process.ManagedProcess
 import dev.decklite.core.runtime.process.ProcessRunner
 import dev.decklite.core.runtime.proot.ProotCommandBuilder
+import dev.decklite.core.runtime.stack.StackInstaller
+import dev.decklite.core.runtime.stack.StackManifest
+import dev.decklite.core.runtime.stack.StackGuestPaths
+import dev.decklite.core.runtime.stack.StackProgress
+import dev.decklite.core.runtime.stack.StackState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -45,6 +50,11 @@ class RuntimeManager(
     private val _state = MutableStateFlow<RuntimeState>(RuntimeState.NotInstalled)
     val state: StateFlow<RuntimeState> = _state.asStateFlow()
 
+    private val stackInstaller = StackInstaller(layout, ResumableDownloader())
+
+    private val _stackState = MutableStateFlow(stackInstaller.status())
+    val stackState: StateFlow<StackState> = _stackState.asStateFlow()
+
     suspend fun refresh(): RuntimeState {
         installer.discardStaging()
         val state = when {
@@ -77,6 +87,60 @@ class RuntimeManager(
         return refresh()
     }
 
+    suspend fun refreshStack(): StackState {
+        val state = stackInstaller.status()
+        _stackState.value = state
+        return state
+    }
+
+    /**
+     * Installs Box64, the x86_64 libraries, Wine and the DXVK build for this device.
+     * [dxvkTag] is the release chosen for the device Vulkan level; it may be null.
+     */
+    suspend fun installStack(
+        dxvkTag: String?,
+        onProgress: (StackProgress) -> Unit = {},
+    ): StackState {
+        val ids = StackManifest.REQUIRED_IDS + listOfNotNull(StackManifest.dxvkIdForTag(dxvkTag))
+        val state = try {
+            stackInstaller.install(ids, onProgress)
+        } catch (error: Exception) {
+            val current = stackInstaller.status()
+            _stackState.value = current
+            throw error
+        }
+        _stackState.value = state
+        return state
+    }
+
+    suspend fun uninstallStack(): StackState {
+        stackInstaller.uninstallAll()
+        return refreshStack()
+    }
+
+    /** Runs `box64 wine --version` inside the guest. Needs the installed stack and runtime. */
+    suspend fun probeWine(): ProbeResult {
+        if (refresh() !is RuntimeState.Ready) {
+            return ProbeResult(-1, listOf("Linux runtime is not ready"))
+        }
+        if (stackInstaller.status() !is StackState.Complete) {
+            return ProbeResult(-1, listOf("Wine stack is not installed"))
+        }
+        val command = listOf(
+            StackGuestPaths.BOX64,
+            StackGuestPaths.WINE,
+            "--version",
+        )
+        val process = start(
+            command = command,
+            logName = "wine-probe",
+            extraEnvironment = mapOf("BOX64_LD_LIBRARY_PATH" to StackGuestPaths.BOX64_LIBS),
+        ) ?: return ProbeResult(-1, listOf("Cannot start PRoot"))
+        val exit = process.awaitExit()
+        running.remove("wine-probe")
+        return ProbeResult(exit, process.output.value)
+    }
+
     /** Runs a command inside the installed root filesystem and returns its output. */
     suspend fun probe(): ProbeResult {
         val state = refresh()
@@ -90,17 +154,28 @@ class RuntimeManager(
         return ProbeResult(exit, process.output.value)
     }
 
-    fun start(command: List<String>, logName: String = "session"): ManagedProcess? {
+    fun start(
+        command: List<String>,
+        logName: String = "session",
+        extraEnvironment: Map<String, String> = emptyMap(),
+    ): ManagedProcess? {
         if (_state.value !is RuntimeState.Ready) return null
         if (!layout.prootBinariesPresent()) return null
 
+        val binds = if (layout.stackDir.isDirectory) {
+            ProotCommandBuilder.DEFAULT_BINDS +
+                "${layout.stackDir.absolutePath}:${StackGuestPaths.STACK_ROOT}"
+        } else {
+            ProotCommandBuilder.DEFAULT_BINDS
+        }
         val builder = ProotCommandBuilder(
             prootBinary = layout.prootBinary,
             loaderBinary = layout.prootLoader,
             rootfsDir = layout.rootfsDir,
             tmpDir = layout.tmpDir,
+            binds = binds,
         )
-        val invocation = builder.build(command)
+        val invocation = builder.build(command, extraEnvironment = extraEnvironment)
         val process = runner.start(invocation, scope, logName)
         running[logName] = process
         return process
