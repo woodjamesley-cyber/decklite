@@ -1,10 +1,13 @@
 package dev.decklite.core.runtime.net
 
 import dev.decklite.core.runtime.asset.AssetSpec
+import dev.decklite.core.runtime.asset.RegistryCredentials
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -18,6 +21,9 @@ data class DownloadProgress(val bytesDownloaded: Long, val totalBytes: Long) {
     val fraction: Double
         get() = if (totalBytes <= 0L) 0.0 else (bytesDownloaded.toDouble() / totalBytes).coerceIn(0.0, 1.0)
 }
+
+@Serializable
+internal data class RegistryTokenResponse(val token: String? = null)
 
 class ChecksumMismatchException(
     val expected: String,
@@ -51,6 +57,10 @@ class ResumableDownloader(
         require(allowInsecureUrls || spec.url.startsWith("https://")) {
             "Refusing to download ${spec.id} over plain HTTP"
         }
+        val credentials = spec.credentials
+        require(allowInsecureUrls || credentials == null || credentials.tokenUrl.startsWith("https://")) {
+            "Refusing to fetch a registry token over plain HTTP"
+        }
         directory.mkdirs()
         val target = File(directory, spec.fileName)
         val part = File(directory, "${spec.fileName}.part")
@@ -68,7 +78,8 @@ class ResumableDownloader(
             attempt++
             coroutineContext.ensureActive()
             try {
-                transfer(part, spec, onProgress)
+                val token = credentials?.let { fetchToken(it) }
+                transfer(part, spec, token, onProgress)
                 coroutineContext.ensureActive()
 
                 val actual = digest.sha256Hex(part)
@@ -95,7 +106,30 @@ class ResumableDownloader(
         throw IOException("Download of ${spec.id} failed after $maxAttempts attempts")
     }
 
-    private fun transfer(part: File, spec: AssetSpec, onProgress: (DownloadProgress) -> Unit) {
+    /** Public registries hand out an anonymous pull token for the repository scope. */
+    private fun fetchToken(credentials: RegistryCredentials): String {
+        val request = Request.Builder().url(credentials.tokenUrl).build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw IOException("Registry token request failed with HTTP ${response.code}")
+            }
+            val body = response.body?.string() ?: throw IOException("Empty registry token response")
+            val token = runCatching {
+                Json { ignoreUnknownKeys = true }
+                    .decodeFromString(RegistryTokenResponse.serializer(), body)
+                    .token
+            }.getOrNull()
+            return token?.takeIf { it.isNotBlank() }
+                ?: throw IOException("Registry token response for ${credentials.scope} has no token")
+        }
+    }
+
+    private fun transfer(
+        part: File,
+        spec: AssetSpec,
+        token: String?,
+        onProgress: (DownloadProgress) -> Unit,
+    ) {
         val alreadyThere = if (part.isFile) part.length() else 0L
         val resume = alreadyThere in 1 until spec.sizeBytes
 
@@ -103,6 +137,7 @@ class ResumableDownloader(
             .url(spec.url)
             .header("Accept-Encoding", "identity")
             .apply { if (resume) header("Range", "bytes=$alreadyThere-") }
+            .apply { if (token != null) header("Authorization", "Bearer $token") }
             .build()
 
         client.newCall(request).execute().use { response ->
