@@ -13,6 +13,8 @@ import dev.decklite.core.hardware.HardwareProfiler
 import dev.decklite.core.runtime.RuntimeManager
 import dev.decklite.core.runtime.install.InstallProgress
 import dev.decklite.core.runtime.install.RuntimeState
+import dev.decklite.core.runtime.stack.StackProgress
+import dev.decklite.core.runtime.stack.StackState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,8 +45,13 @@ class DeckLiteViewModel(application: Application) : AndroidViewModel(application
 
     val runtimeState: StateFlow<RuntimeState> = runtimeManager.state
 
+    val stackState: StateFlow<StackState> = runtimeManager.stackState
+
     private val _installProgress = MutableStateFlow<InstallProgress?>(null)
     val installProgress: StateFlow<InstallProgress?> = _installProgress.asStateFlow()
+
+    private val _stackProgress = MutableStateFlow<StackProgress?>(null)
+    val stackProgress: StateFlow<StackProgress?> = _stackProgress.asStateFlow()
 
     private val _probeOutput = MutableStateFlow<List<String>>(emptyList())
     val probeOutput: StateFlow<List<String>> = _probeOutput.asStateFlow()
@@ -55,6 +62,7 @@ class DeckLiteViewModel(application: Application) : AndroidViewModel(application
     init {
         refresh()
         refreshRuntime()
+        refreshStack()
     }
 
     fun refresh() {
@@ -123,9 +131,58 @@ class DeckLiteViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun refreshStack() {
+        viewModelScope.launch {
+            try {
+                runtimeManager.refreshStack()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _probeOutput.value = listOf("Stack check failed: ${error.message}")
+            }
+        }
+    }
+
+    fun installStack() {
+        if (_stackProgress.value != null) return
+        runtimeJob?.cancel()
+        runtimeJob = viewModelScope.launch {
+            _probeOutput.value = emptyList()
+            val dxvkTag = (_state.value as? UiState.Ready)?.config?.engine?.dxvkRelease?.tag
+            try {
+                runtimeManager.installStack(dxvkTag) { progress -> _stackProgress.value = progress }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _probeOutput.value = listOf("Stack install failed: ${error.message}")
+            } finally {
+                _stackProgress.value = null
+            }
+        }
+    }
+
+    fun probeWine() {
+        if (runtimeJob?.isActive == true) return
+        runtimeJob = viewModelScope.launch {
+            _probeOutput.value = listOf("Starting Box64 + Wine probe…")
+            try {
+                val result = runtimeManager.probeWine()
+                _probeOutput.value = buildList {
+                    add("Exit code: ${result.exitCode}")
+                    addAll(result.output)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _probeOutput.value = listOf("Wine probe failed: ${error.message}")
+            }
+        }
+    }
+
     fun stopRuntime() {
         runtimeManager.stopAll()
         _installProgress.value = null
+        _stackProgress.value = null
         refreshRuntime()
     }
 
