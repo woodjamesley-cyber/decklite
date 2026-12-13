@@ -2,6 +2,7 @@ package dev.decklite.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,18 +10,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -41,27 +38,27 @@ fun DiagnosticsScreen(viewModel: DeckLiteViewModel) {
     val stackProgress by viewModel.stackProgress.collectAsStateWithLifecycle()
     val probeOutput by viewModel.probeOutput.collectAsStateWithLifecycle()
 
-    MaterialTheme(colorScheme = darkColorScheme()) {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            when (val current = state) {
-                UiState.Loading -> Loading()
-                is UiState.Failed -> Failure(current.message, viewModel::refresh)
-                is UiState.Ready -> Profile(
-                    state = current,
-                    runtime = runtime,
-                    installProgress = installProgress,
-                    stack = stack,
-                    stackProgress = stackProgress,
-                    probeOutput = probeOutput,
-                    onRefresh = viewModel::refresh,
-                    onInstall = viewModel::installRuntime,
-                    onProbe = viewModel::probeRuntime,
-                    onInstallStack = viewModel::installStack,
-                    onProbeWine = viewModel::probeWine,
-                    onStop = viewModel::stopRuntime,
-                )
-            }
+    when (val current = state) {
+        UiState.Loading -> CircularProgressIndicator(modifier = Modifier.padding(32.dp))
+        is UiState.Failed -> Column(modifier = Modifier.padding(24.dp)) {
+            Text("Hardware probe failed", style = MaterialTheme.typography.headlineSmall)
+            Text(current.message, modifier = Modifier.padding(vertical = 12.dp))
+            TextButton(onClick = viewModel::refresh) { Text("Retry") }
         }
+        is UiState.Ready -> Profile(
+            state = current,
+            runtime = runtime,
+            installProgress = installProgress,
+            stack = stack,
+            stackProgress = stackProgress,
+            probeOutput = probeOutput,
+            onRefresh = viewModel::refresh,
+            onInstall = viewModel::installRuntime,
+            onProbe = viewModel::probeRuntime,
+            onInstallStack = viewModel::installStack,
+            onProbeWine = viewModel::probeWine,
+            onStop = viewModel::stopRuntime,
+        )
     }
 }
 
@@ -74,15 +71,16 @@ private fun RuntimeSection(
     onProbe: () -> Unit,
     onStop: () -> Unit,
 ) = Column {
-    Section("Linux runtime")
+    ConsoleSection("Linux runtime")
     val installed = runtime is RuntimeState.Ready
-    KeyValue(
+    ConsoleKeyValue(
         "State",
         when (val current = runtime) {
             RuntimeState.NotInstalled -> "not installed"
             is RuntimeState.Ready -> "installed (${current.marker.fileCount} files)"
             is RuntimeState.Broken -> "broken"
         },
+        if (installed) DeckLiteGreen else DeckLiteMuted,
     )
     if (runtime is RuntimeState.Broken) {
         Text(
@@ -124,16 +122,17 @@ private fun WineStackSection(
     onInstall: () -> Unit,
     onProbe: () -> Unit,
 ) = Column {
-    Section("Wine stack")
-    KeyValue(
+    ConsoleSection("Wine stack")
+    ConsoleKeyValue(
         "State",
         when (stack) {
             is StackState.Complete -> "ready (${stack.installed.size} components)"
             is StackState.Incomplete -> "${stack.installed.size} installed, ${stack.missing.size} missing"
         },
+        if (stack is StackState.Complete) DeckLiteGreen else DeckLiteMuted,
     )
     stack.installed.toSortedMap().forEach { (id, version) ->
-        KeyValue(id, version)
+        ConsoleKeyValue(id, version)
     }
     progress?.let { current ->
         Text(
@@ -158,27 +157,6 @@ private fun WineStackSection(
 }
 
 @Composable
-private fun Loading() {
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        CircularProgressIndicator()
-        Text("Reading device capabilities", modifier = Modifier.padding(top = 16.dp))
-    }
-}
-
-@Composable
-private fun Failure(message: String, onRetry: () -> Unit) {
-    Column(modifier = Modifier.fillMaxSize().padding(24.dp)) {
-        Text("Hardware probe failed", style = MaterialTheme.typography.headlineSmall)
-        Text(message, modifier = Modifier.padding(vertical = 12.dp))
-        TextButton(onClick = onRetry) { Text("Retry") }
-    }
-}
-
-@Composable
 private fun Profile(
     state: UiState.Ready,
     runtime: RuntimeState,
@@ -197,8 +175,8 @@ private fun Profile(
     val config = state.config
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        contentPadding = PaddingValues(20.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         item {
             Row(
@@ -206,18 +184,18 @@ private fun Profile(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("DeckLite · Diagnostics", style = MaterialTheme.typography.headlineSmall)
+                Text("Diagnostics", style = MaterialTheme.typography.headlineSmall)
                 TextButton(onClick = onRefresh) { Text("Refresh") }
             }
         }
         item {
             Column {
-                Section("Device class")
-                KeyValue("Capability", config.capability.name)
-                KeyValue("Preset in use", config.memory.preset.name)
-                KeyValue("Translation", config.engine.translator.label)
-                KeyValue("Graphics", config.engine.graphics.label)
-                KeyValue("DXVK", config.engine.dxvkRelease?.tag ?: "not supported")
+                ConsoleSection("Device class")
+                ConsoleKeyValue("Capability", config.capability.name)
+                ConsoleKeyValue("Preset in use", config.memory.preset.name)
+                ConsoleKeyValue("Translation", config.engine.translator.label)
+                ConsoleKeyValue("Graphics", config.engine.graphics.label)
+                ConsoleKeyValue("DXVK", config.engine.dxvkRelease?.tag ?: "not supported")
             }
         }
         item {
@@ -238,16 +216,16 @@ private fun Profile(
                 onProbe = onProbeWine,
             )
         }
-        item { Section("Detected hardware") }
-        items(hardwareRows(profile)) { row -> KeyValue(row.first, row.second) }
-        item { Section("CPU and memory plan") }
-        item { KeyValue("Guest threads", config.cpu.guestThreads.toString()) }
-        item { KeyValue("Android reserved", "${config.memory.reservedForAndroidMb} MB") }
-        item { KeyValue("Guest RAM budget", "${config.memory.maxGuestRamMb} MB") }
-        item { KeyValue("DynaCache limit", "${config.memory.dynaCacheLimitMb} MB") }
-        item { KeyValue("Shader cache", "${config.shaderCache.sizeLimitMb} MB") }
+        item { ConsoleSection("Detected hardware") }
+        items(hardwareRows(profile)) { row -> ConsoleKeyValue(row.first, row.second) }
+        item { ConsoleSection("CPU and memory plan") }
+        item { ConsoleKeyValue("Guest threads", config.cpu.guestThreads.toString()) }
+        item { ConsoleKeyValue("Android reserved", "${config.memory.reservedForAndroidMb} MB") }
+        item { ConsoleKeyValue("Guest RAM budget", "${config.memory.maxGuestRamMb} MB") }
+        item { ConsoleKeyValue("DynaCache limit", "${config.memory.dynaCacheLimitMb} MB") }
+        item { ConsoleKeyValue("Shader cache", "${config.shaderCache.sizeLimitMb} MB") }
         if (config.warnings.isNotEmpty()) {
-            item { Section("Warnings") }
+            item { ConsoleSection("Warnings") }
             items(config.warnings) { warning ->
                 Text(
                     text = warning,
@@ -257,7 +235,7 @@ private fun Profile(
             }
         }
         if (config.notes.isNotEmpty()) {
-            item { Section("Notes") }
+            item { ConsoleSection("Notes") }
             items(config.notes) { note ->
                 Text(
                     text = note,
@@ -266,7 +244,7 @@ private fun Profile(
                 )
             }
         }
-        item { Section("Launch environment") }
+        item { ConsoleSection("Launch environment") }
         items(config.environment.entries) { entry ->
             Column(modifier = Modifier.padding(vertical = 2.dp)) {
                 Text(
@@ -282,31 +260,6 @@ private fun Profile(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun Section(title: String) {
-    Column(modifier = Modifier.padding(top = 14.dp, bottom = 4.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        HorizontalDivider(modifier = Modifier.padding(top = 4.dp))
-    }
-}
-
-@Composable
-private fun KeyValue(key: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(key, style = MaterialTheme.typography.bodyMedium)
-        Text(
-            value,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.primary,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 12.sp,
-        )
     }
 }
 
