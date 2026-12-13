@@ -66,6 +66,8 @@ data class RuntimePaths(
     val dynaCacheDir: String,
     val dxvkShaderCacheDir: String,
     val mesaIcdFile: String?,
+    /** Where the host stack directory is bound inside the guest. */
+    val stackRoot: String = "/opt/decklite",
 ) {
     companion object {
         private val GAME_ID_PATTERN = Regex("[A-Za-z0-9._-]{1,64}")
@@ -79,11 +81,11 @@ data class RuntimePaths(
                 "gameId must match ${GAME_ID_PATTERN.pattern}, was '$gameId'"
             }
             return RuntimePaths(
-                rootfsDir = "$baseDir/rootfs/alpine",
+                rootfsDir = "$baseDir/rootfs/guest",
                 fexRootfsDir = "$baseDir/rootfs/fex-x86_64",
                 winePrefixDir = "$baseDir/prefixes/$gameId",
-                wineBinary = "$baseDir/runtime/wine/bin/wine64",
-                box64Binary = "$baseDir/runtime/box64/box64",
+                wineBinary = "/opt/decklite/wine/bin/wine",
+                box64Binary = "/opt/decklite/box64/usr/bin/box64",
                 fexBinary = "$baseDir/runtime/fex/FEXInterpreter",
                 dynaCacheDir = "$baseDir/cache/box64",
                 dxvkShaderCacheDir = "$baseDir/cache/dxvk/$gameId",
