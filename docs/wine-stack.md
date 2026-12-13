@@ -70,11 +70,24 @@ the guest paths are stable:
 All parts total about 147 MB compressed and about 950 MB installed, so free space is checked
 before the first byte is downloaded: three times the archive size plus 256 MB.
 
+## Prefix and DXVK (Phase 3B)
+
+`WinePrefixLayout` describes the prefix at `files/stack/prefix/wine`
+(`/opt/decklite/prefix/wine` in the guest). `wineboot -u` creates it. `DxvkDeployment` copies
+the five DXVK DLLs of the matching release into `drive_c/windows/system32` (x86_64) and, when
+Wine created `syswow64`, the 32-bit set there. A marker `.decklite-dxvk` records the version,
+so a second run skips the copy. Wine loads those DLLs because the launch environment sets
+`WINEDLLOVERRIDES=d3d8,d3d9,d3d10core,d3d11,dxgi=n,b`.
+
+DXVK still needs a Vulkan driver. The guest has none yet (Turnip is not installed), so DXVK
+cannot create a device and 3D games do not render. Steam's software CEF window is unaffected.
+
 ## What is not verified
 
 - Wine has never run on a phone. The probe (`box64 wine --version`) needs a device.
 - The x86_64 library bundle has no x86_64 `libc.so.6` or `ld-linux-x86-64.so.2`; Box64 is
   expected to wrap the host libc, as it does in Winlator. This is unproven on this stack.
-- DXVK DLLs are unpacked but not copied into a Wine prefix yet; prefix creation, registry
-  setup and the DLL deployment belong to the next phase.
-- Turnip, the display layer and game launching are not part of this phase.
+- Prefix creation, `wineboot` and the DXVK copy are implemented and unit tested, but Wine has
+  never started on a device.
+- Turnip and the Vulkan driver are still missing, so DXVK cannot create a device yet.
+- The display layer is Xvfb with software rendering; see [steam.md](steam.md).
