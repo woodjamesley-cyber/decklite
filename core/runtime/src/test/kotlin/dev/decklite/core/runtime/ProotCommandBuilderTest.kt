@@ -10,7 +10,7 @@ import java.io.File
 
 class ProotCommandBuilderTest {
 
-    private val rootfs = File("/data/user/0/dev.decklite/files/rootfs/alpine")
+    private val rootfs = File("/data/user/0/dev.decklite/files/rootfs/guest")
     private val tmp = File("/data/user/0/dev.decklite/files/runtime/tmp")
 
     private fun builder() = ProotCommandBuilder(
@@ -42,6 +42,21 @@ class ProotCommandBuilderTest {
         assertEquals(tmp.absolutePath, invocation.environment["PROOT_TMP_DIR"])
         assertEquals("/root", invocation.environment["HOME"])
         assertTrue(invocation.environment["PATH"]!!.contains("/usr/bin"))
+    }
+
+    @Test
+    fun `extra environment is validated and added after the defaults`() {
+        val invocation = builder().build(
+            listOf("/bin/true"),
+            extraEnvironment = mapOf("BOX64_LD_LIBRARY_PATH" to "/opt/decklite/libs"),
+        )
+        assertEquals("/opt/decklite/libs", invocation.environment["BOX64_LD_LIBRARY_PATH"])
+        assertEquals("/root", invocation.environment["HOME"])
+
+        val error = runCatching {
+            builder().build(listOf("/bin/true"), extraEnvironment = mapOf("BAD NAME" to "1"))
+        }.exceptionOrNull()
+        assertTrue(error is IllegalArgumentException)
     }
 
     @Test
