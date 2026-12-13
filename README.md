@@ -3,13 +3,16 @@
 DeckLite is an open Android front end for running Windows games on ARM64 Android handhelds
 and phones. It is built for 4 GB–6 GB budget devices, not flagships.
 
-**Status: Phase 2 only.** This repository contains the architecture, the hardware profiler,
-the low-spec configuration generator, and the Linux runtime bootstrapper (rootfs download,
-verified extraction, PRoot lifecycle). The Wine layer, the graphics pipeline, the game library
-and the overlay do not exist yet and are not claimed to work.
+**Status: Phase 3A only.** This repository contains the architecture, the hardware profiler,
+the low-spec configuration generator, the Linux runtime bootstrapper (rootfs download,
+verified extraction, PRoot lifecycle) and the Wine stack installer (Box64, x86_64 libraries,
+Wine, DXVK). The graphics pipeline (Turnip), the game library and the overlay do not exist
+yet and are not claimed to work.
 
-The runtime has never been started on a phone. It builds, its tests pass, and the PRoot
-binaries are packaged into the APK, but no device run has been done.
+Neither the runtime nor Wine has ever been started on a phone. It builds, its tests pass,
+and the PRoot binaries are packaged into the APK, but no device run has been done. The stack
+was installed end to end on a JVM against the real pinned URLs: the four components download,
+verify against their SHA-256, unpack and report `Complete`.
 
 ## What Phase 1 does
 
@@ -41,6 +44,26 @@ binaries are packaged into the APK, but no device run has been done.
 - Runs it as a managed child process with a log file, a live output flow and a stop call.
 - Shows a Runtime section in the UI: install or reinstall, progress, PRoot probe output
   (`cat /etc/os-release; uname -m`), stop.
+
+## What Phase 3A does
+
+- Downloads four pinned parts of the Wine stack and verifies each one against its SHA-256:
+  Box64 0.4.3 (arm64, the Debian package from the immutable Debian snapshot),
+  the official Box64 x86_64 library bundle 0.4.4, Wine 12.0-rc2 amd64 WoW64 (Kron4ek build)
+  and DXVK 2.7.1 (or 1.10.3 below Vulkan 1.3, chosen by the device profile).
+- Unpacks `.deb` (ar + data.tar.xz), `.tar.gz` and `.tar.xz` with the same streaming reader,
+  including the single wrapping directory that release tarballs use.
+- Installs each component into `stack/<id>.staging`, writes `.decklite-install.json`, and only
+  then renames it to `stack/<id>`. A component already installed with the same hash is
+  skipped; a failed download or unpack leaves nothing behind.
+- Binds the stack directory into the guest at `/opt/decklite` and starts Wine as
+  `/opt/decklite/box64/usr/bin/box64 /opt/decklite/wine/bin/wine` with
+  `BOX64_LD_LIBRARY_PATH` pointing at the x86_64 libraries.
+- Adds a Wine stack section to the UI: state, component versions, install progress and a
+  `wine --version` probe through PRoot and Box64.
+
+Installed size is about 950 MB, so the installer checks free space first. See
+[docs/wine-stack.md](docs/wine-stack.md) for the layout and the pinned versions.
 
 ## Modules
 
@@ -149,14 +172,16 @@ sources.
 
 ## Known limitations
 
-- The runtime has never been installed or started on a phone. PRoot on Android 10+ with a
-  non-rooted app is the main open risk; the first real check is the "Test PRoot" button.
-- The guest is Debian 12 arm64 with glibc. Wine will run as x86_64 under Box64, so Phase 3
-  adds the x86_64 Wine files to the same guest.
-- No Wine, Box64, FEX or Turnip binary is downloaded yet.
+- The runtime has never been installed or started on a phone, and Wine has never run there.
+  PRoot on Android 10+ with a non-rooted app is the main open risk; the first real checks are
+  the "Test PRoot" and "Test Wine" buttons.
+- The guest is Debian 12 arm64 with glibc. Wine runs as x86_64 under Box64, so the stack
+  carries the x86_64 libraries that Box64 loads.
+- DXVK DLLs are unpacked but not deployed into a Wine prefix yet; prefix creation and the
+  DLL copies belong to the next phase.
+- Turnip is not installed. Adreno devices use the Android vendor Vulkan driver for now.
 - FEX is only selected when a runtime check reports an installed FEX binary. Otherwise the
   generator falls back to Box64 and says so.
-- `BOX64_LD_LIBRARY_PATH` and other rootfs path variables are not generated yet.
 - The app has no game library, no launcher and no overlay yet.
 
 ## License
@@ -168,7 +193,7 @@ are separate programs with their own licenses; they are not part of this reposit
 
 1. Architecture, hardware detection and configuration generation (done)
 2. Linux runtime, rootfs bootstrapper, resumable verified downloads, PRoot lifecycle (done)
-3. Native graphics and display pipeline, Turnip integration, DXVK setup
+3. Wine stack, Box64 and DXVK setup (3A done); Turnip and the display pipeline (next)
 4. Compose console interface, library scanner, Room database, direct launching
 5. Quick access menu, performance HUD, virtual controller, gyroscope mapping
 6. Controller forwarding, thermal handling, benchmarking, stability
