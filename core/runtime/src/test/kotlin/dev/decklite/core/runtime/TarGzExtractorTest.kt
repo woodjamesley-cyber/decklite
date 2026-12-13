@@ -1,0 +1,134 @@
+package dev.decklite.core.runtime
+
+import dev.decklite.core.runtime.archive.ArchiveSecurityException
+import dev.decklite.core.runtime.archive.TarGzExtractor
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.nio.file.Files
+import java.util.zip.GZIPInputStream
+
+class TarGzExtractorTest {
+
+    @get:Rule
+    val temporary = TemporaryFolder()
+
+    private val extractor = TarGzExtractor()
+
+    private fun gzip(entries: List<TarTestBuilder.Entry>): GZIPInputStream =
+        GZIPInputStream(ByteArrayInputStream(TarTestBuilder.tarGz(entries)))
+
+    private fun extract(entries: List<TarTestBuilder.Entry>): TarGzExtractor.Result {
+        val destination = temporary.newFolder("rootfs")
+        val archive = temporary.newFile("rootfs.tar.gz")
+        archive.writeBytes(TarTestBuilder.tarGz(entries))
+        return extractor.extract(archive, destination)
+    }
+
+    @Test
+    fun `extracts directories files and symlinks`() {
+        val result = extract(
+            listOf(
+                TarTestBuilder.Entry("./etc/", type = '5', mode = 0b111101101),
+                TarTestBuilder.Entry("./etc/os-release", "NAME=Alpine\n".toByteArray()),
+                TarTestBuilder.Entry("./bin/", type = '5'),
+                TarTestBuilder.Entry("./bin/busybox", "#!/bin/sh\n".toByteArray(), mode = 0b111101101),
+                TarTestBuilder.Entry("./bin/sh", type = '2', linkName = "/bin/busybox"),
+            ),
+        )
+
+        val root = File(temporary.root, "rootfs")
+        assertEquals("NAME=Alpine\n", File(root, "etc/os-release").readText())
+        assertEquals(2, result.files)
+        assertEquals(2, result.directories)
+        assertEquals(1, result.symlinks)
+        assertEquals(0, result.skipped)
+        assertTrue(Files.isSymbolicLink(File(root, "bin/sh").toPath()))
+        assertEquals("/bin/busybox", Files.readSymbolicLink(File(root, "bin/sh").toPath()).toString())
+        assertTrue(File(root, "bin/busybox").canExecute())
+    }
+
+    @Test
+    fun `rejects parent directory traversal`() {
+        val destination = temporary.newFolder("safe")
+        val error = runCatching {
+            extractor.extract(
+                gzip(listOf(TarTestBuilder.Entry("../outside.txt", "x".toByteArray()))),
+                destination,
+            )
+        }.exceptionOrNull()
+        assertTrue(error is ArchiveSecurityException)
+        assertTrue(File(temporary.root, "outside.txt").exists().not())
+    }
+
+    @Test
+    fun `rejects absolute paths`() {
+        val destination = temporary.newFolder("safe-absolute")
+        val error = runCatching {
+            extractor.extract(
+                gzip(listOf(TarTestBuilder.Entry("/etc/passwd", "x".toByteArray()))),
+                destination,
+            )
+        }.exceptionOrNull()
+        assertTrue(error is ArchiveSecurityException)
+    }
+
+    @Test
+    fun `refuses to write through a symbolic link`() {
+        val destination = temporary.newFolder("symlink-root")
+        val outside = temporary.newFolder("outside")
+        val entries = listOf(
+            TarTestBuilder.Entry("escape", type = '2', linkName = outside.absolutePath),
+            TarTestBuilder.Entry("escape/payload.txt", "pwned".toByteArray()),
+        )
+        val error = runCatching {
+            extractor.extract(gzip(entries), destination)
+        }.exceptionOrNull()
+        assertTrue(error is ArchiveSecurityException)
+        assertTrue(File(outside, "payload.txt").exists().not())
+    }
+
+    @Test
+    fun `skips device nodes and reports them`() {
+        val result = extract(
+            listOf(
+                TarTestBuilder.Entry("./dev/", type = '5'),
+                TarTestBuilder.Entry("./dev/null", type = '3'),
+                TarTestBuilder.Entry("./etc/", type = '5'),
+                TarTestBuilder.Entry("./etc/os-release", "NAME=Alpine\n".toByteArray()),
+            ),
+        )
+        assertEquals(1, result.skipped)
+        assertTrue(result.skippedEntries.contains("./dev/null"))
+    }
+
+    @Test
+    fun `extracts a hard link inside the rootfs`() {
+        val result = extract(
+            listOf(
+                TarTestBuilder.Entry("./bin/", type = '5'),
+                TarTestBuilder.Entry("./bin/busybox", "content".toByteArray()),
+                TarTestBuilder.Entry("./bin/sh", type = '1', linkName = "./bin/busybox"),
+            ),
+        )
+        assertEquals(1, result.hardLinks)
+        assertEquals("content", File(File(temporary.root, "rootfs"), "bin/sh").readText())
+        assertNotNull(File(File(temporary.root, "rootfs"), "bin/busybox").readText())
+    }
+
+    @Test
+    fun `both compressed and plain entry points work`() {
+        val destination = temporary.newFolder("both")
+        val plain = TarTestBuilder.tar(
+            listOf(TarTestBuilder.Entry("./etc/os-release", "NAME=Alpine\n".toByteArray())),
+        )
+        val result = extractor.extract(ByteArrayInputStream(plain), destination)
+        assertEquals(1, result.files)
+        assertTrue(File(destination, "etc/os-release").isFile)
+    }
+}
