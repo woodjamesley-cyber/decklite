@@ -64,9 +64,11 @@ class ProotCommandBuilderTest {
         val plain = builder().build(listOf("/bin/true"), options = ProotOptions(fakeRoot = false, killOnExit = false))
         assertFalse(plain.argv.contains("-0"))
         assertFalse(plain.argv.contains("--kill-on-exit"))
+        // Android forbids link(), so the emulation is on unless a caller turns it off.
+        assertTrue(plain.argv.contains("--link2symlink"))
 
-        val linked = builder().build(listOf("/bin/true"), options = ProotOptions(link2Symlink = true))
-        assertTrue(linked.argv.contains("--link2symlink"))
+        val unlinked = builder().build(listOf("/bin/true"), options = ProotOptions(link2Symlink = false))
+        assertFalse(unlinked.argv.contains("--link2symlink"))
 
         val verbose = builder().build(listOf("/bin/true"), options = ProotOptions(verbose = 2))
         assertEquals("2", verbose.argv[verbose.argv.indexOf("-v") + 1])

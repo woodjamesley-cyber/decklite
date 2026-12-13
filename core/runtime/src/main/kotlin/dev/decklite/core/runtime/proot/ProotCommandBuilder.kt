@@ -15,11 +15,14 @@ data class ProotInvocation(
  * Options that map to documented PRoot command line switches.
  * `--kill-on-exit` and `--link2symlink` are Termux patches that this build includes; the
  * binary is checked for them in `ProotCommandBuilder.REQUIRED_SWITCH`.
+ *
+ * `--link2symlink` is on by default because Android forbids hard links for apps. Programs in
+ * the guest that call `link()` (dpkg, apt, some installers) get a symbolic link instead.
  */
 data class ProotOptions(
     val fakeRoot: Boolean = true,
     val killOnExit: Boolean = true,
-    val link2Symlink: Boolean = false,
+    val link2Symlink: Boolean = true,
     val verbose: Int? = null,
 )
 
