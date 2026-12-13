@@ -13,8 +13,8 @@ android {
         applicationId = "dev.decklite"
         minSdk = 29
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0-phase1"
+        versionCode = 2
+        versionName = "0.2.0-phase2"
     }
 
     buildTypes {
@@ -43,11 +43,20 @@ android {
     buildFeatures {
         compose = true
     }
+
+    packaging {
+        // PRoot is executed from the extracted native library directory. Android only executes
+        // files from there, and only when they are extracted instead of mapped from the APK.
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
 }
 
 dependencies {
     implementation(project(":core:config"))
     implementation(project(":core:hardware"))
+    implementation(project(":core:runtime"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
