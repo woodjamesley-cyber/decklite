@@ -122,6 +122,26 @@ class TarGzExtractorTest {
     }
 
     @Test
+    fun `extracts entries without a dot slash prefix`() {
+        val result = extract(
+            listOf(
+                TarTestBuilder.Entry("etc/", type = '5'),
+                TarTestBuilder.Entry("etc/os-release", "PRETTY_NAME=Debian\n".toByteArray()),
+                TarTestBuilder.Entry("usr/", type = '5'),
+                TarTestBuilder.Entry("usr/bin/", type = '5'),
+                TarTestBuilder.Entry("usr/bin/dash", "x".toByteArray(), mode = 0b111101101),
+                TarTestBuilder.Entry("bin", type = '2', linkName = "usr/bin"),
+            ),
+        )
+
+        val root = File(temporary.root, "rootfs")
+        assertEquals(2, result.files)
+        assertEquals("PRETTY_NAME=Debian\n", File(root, "etc/os-release").readText())
+        // /bin is a symlink, so /bin/dash must resolve to the extracted usr/bin/dash.
+        assertEquals("x", File(root, "bin/dash").readText())
+    }
+
+    @Test
     fun `both compressed and plain entry points work`() {
         val destination = temporary.newFolder("both")
         val plain = TarTestBuilder.tar(
