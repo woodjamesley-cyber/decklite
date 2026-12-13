@@ -98,8 +98,11 @@ object StackManifest {
     fun byId(id: String): StackAsset =
         ALL.firstOrNull { it.id == id } ?: throw IllegalArgumentException("Unknown stack component '$id'")
 
-    /** The DXVK id that matches a `DxvkRelease` tag, or null when the tag is not pinned. */
-    fun dxvkIdForTag(tag: String?): String? = when (tag) {
+    /**
+     * The DXVK id that matches a `DxvkRelease` tag, or null when the tag is not pinned.
+     * `DxvkRelease` stores the upstream tag (`v2.7.1`); the stack ids do not carry the `v`.
+     */
+    fun dxvkIdForTag(tag: String?): String? = when (tag?.removePrefix("v")) {
         "2.7.1" -> DXVK_27
         "1.10.3" -> DXVK_110
         else -> null

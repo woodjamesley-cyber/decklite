@@ -178,6 +178,8 @@ object StackGuestPaths {
     const val BOX64 = "$STACK_ROOT/${StackManifest.BOX64}/usr/bin/box64"
     const val BOX64_LIBS = "$STACK_ROOT/${StackManifest.BOX64_LIBS}/usr/lib/box64-x86_64-linux-gnu"
     const val WINE = "$STACK_ROOT/${StackManifest.WINE}/bin/wine"
+    const val WINEBOOT = "$STACK_ROOT/${StackManifest.WINE}/bin/wineboot"
+    const val WINESERVER = "$STACK_ROOT/${StackManifest.WINE}/bin/wineserver"
 
     fun dxvk(tag: String): String = "$STACK_ROOT/dxvk-$tag"
 }
