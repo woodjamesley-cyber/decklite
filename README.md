@@ -3,10 +3,13 @@
 DeckLite is an open Android front end for running Windows games on ARM64 Android handhelds
 and phones. It is built for 4 GB–6 GB budget devices, not flagships.
 
-**Status: Phase 1 only.** This repository currently contains the architecture, the hardware
-profiler, the low-spec configuration generator and their unit tests. The Linux runtime, the
-Wine layer, the graphics pipeline, the game library and the overlay do not exist yet and are
-not claimed to work.
+**Status: Phase 2 only.** This repository contains the architecture, the hardware profiler,
+the low-spec configuration generator, and the Linux runtime bootstrapper (rootfs download,
+verified extraction, PRoot lifecycle). The Wine layer, the graphics pipeline, the game library
+and the overlay do not exist yet and are not claimed to work.
+
+The runtime has never been started on a phone. It builds, its tests pass, and the PRoot
+binaries are packaged into the APK, but no device run has been done.
 
 ## What Phase 1 does
 
@@ -16,9 +19,26 @@ not claimed to work.
 - Keeps detection separate from configuration generation.
 - Produces a deterministic launch configuration for Box64 or FEX-Emu, Wine, DXVK and the
   Vulkan driver selection.
-- Refuses to emit an environment variable that is not in
-  `EnvVarDictionary`, and refuses values outside the upstream documented range.
+- Refuses to emit an environment variable that is not in `EnvVarDictionary`, and refuses
+  values outside the upstream documented range.
 - Shows the result in a small landscape Compose screen.
+
+## What Phase 2 does
+
+- Downloads the pinned Alpine minirootfs over HTTPS with `Range` resume, retry and a SHA-256
+  check against the hash in `AssetManifest`. An interrupted download continues where it stopped.
+- Extracts the tarball with a streaming ustar/pax reader. Absolute paths, `..` escapes and
+  writes through symlinks are rejected; device nodes are skipped and counted.
+- Installs into `rootfs/alpine.staging` first, writes `.decklite-install.json`, and only then
+  renames the directory to `rootfs/alpine`. A killed install never leaves a half rootfs that
+  looks ready; the next attempt discards the staging directory.
+- Checks free space before it starts and reports `NotInstalled`, `Ready` or `Broken` from the
+  marker, including the manifest version.
+- Builds the documented PRoot command line
+  (`--kill-on-exit -r ROOTFS -w /root -0 -b /dev -b /proc -b /sys`) with a clean environment.
+- Runs it as a managed child process with a log file, a live output flow and a stop call.
+- Shows a Runtime section in the UI: install or reinstall, progress, PRoot probe output
+  (`cat /etc/os-release; uname -m`), stop.
 
 ## Modules
 
@@ -26,11 +46,38 @@ not claimed to work.
 app/                  Compose diagnostics UI, view model, manifest
 core/config/           Pure Kotlin: models, classifier, env dictionary, generator, JSON
 core/hardware/         Android probe, /proc parsers, GPU detection, normaliser, profiler
+core/runtime/          Assets, resumable download, tar extraction, install, PRoot, processes
 ```
 
 `core/config` has no Android dependency, so its tests run on a plain JVM.
 `core/hardware` keeps Android calls inside `AndroidHardwareProbe`; all parsing and
-normalisation is pure Kotlin and unit tested.
+normalisation is pure Kotlin and unit tested. `core/runtime` keeps the archive, download,
+install and argument-building logic free of Android types so it is unit tested on a JVM;
+`RuntimeManager` is the only class that touches a `Context`.
+
+## PRoot binaries
+
+PRoot is a separate program, and Android 10+ refuses to execute files from the app data
+directory. The binaries are therefore packaged as `jniLibs` with `useLegacyPackaging = true`,
+which puts them in the app's native library directory, an execute-allowed location.
+
+They are not stored in this repository. Fetch and patch them before a build:
+
+```bash
+bash tools/fetch-runtime.sh
+```
+
+The script downloads three pinned Termux debs, verifies their SHA-256 values, extracts
+`proot` and `loader`, renames them to `libproot.so` and `libproot_loader.so`, and rewrites the
+`libtalloc.so.2` entry in `DT_NEEDED` to the packaged `libtalloc.so`. It writes four files into
+`app/src/main/jniLibs/arm64-v8a/`, all ignored by git. Without them the APK still builds, and
+`RuntimeManager` reports `Broken` with the missing file names.
+
+Pinned versions: PRoot 5.1.107.105, libtalloc 2.5.0, libandroid-shmem 0.7, Alpine minirootfs
+3.25.0 (aarch64). Their SHA-256 values are in `AssetManifest` and in the script.
+
+The packaged ELF files have 16 KB `PT_LOAD` alignment, so they also load on Android 15
+devices with 16 KB pages. This was checked with `readelf`, not on such a device.
 
 ## Requirements
 
@@ -46,7 +93,8 @@ normalisation is pure Kotlin and unit tested.
 export ANDROID_HOME="$HOME/Android/Sdk"
 export JAVA_HOME=/path/to/jdk-17
 
-gradle :core:config:test :core:hardware:testDebugUnitTest
+bash tools/fetch-runtime.sh
+gradle :core:config:test :core:hardware:testDebugUnitTest :core:runtime:testDebugUnitTest
 gradle :app:assembleDebug
 ```
 
@@ -70,8 +118,8 @@ A release build needs a signing configuration that is not part of this repositor
 gradle :app:assembleRelease
 ```
 
-GitHub Actions builds and uploads the debug APK on every push to `main`. The APK can be
-downloaded from the workflow run page.
+GitHub Actions fetches PRoot, runs all unit tests, builds the debug APK and uploads it on
+every push to `main`.
 
 ## Device support rules
 
@@ -87,49 +135,26 @@ DXVK 1.10.3, the last release that runs on Vulkan 1.1.
 
 Graphics driver selection:
 
-- Adreno: Turnip is planned. The isolated ICD is installed in Phase 3. Until then, and in
-  every Phase 1 build, the Android vendor Vulkan driver stays active. Nothing is replaced.
+- Adreno: Turnip is planned. The isolated ICD is installed in Phase 3. Until then the Android
+  vendor Vulkan driver stays active. Nothing is replaced.
 - Mali, Xclipse, PowerVR, unknown: the Android vendor Vulkan driver is used as is. Turnip
   does not support these GPUs.
 
-## What Android does not expose
-
-| Metric | Limitation | Phase 1 behaviour |
-| --- | --- | --- |
-| GPU vendor and renderer | No public API. `GL_RENDERER` needs an EGL context | Vendor is inferred from `ro.hardware.egl` and SoC properties, with a `ValueSource` |
-| Vulkan extensions | Needs the Vulkan loader through JNI | Reported as `null`, never faked |
-| Actual GPU utilisation | Not exposed per process | Not reported at all |
-| Global ZRAM and swap | Root only | Not touched; no claim is made |
-| Other processes' rendering settings | Not permitted | Not implemented |
-
-## Verified environment variables
-
-Every variable the generator can emit is registered in
-`core/config/src/main/kotlin/dev/decklite/core/config/env/EnvVarDictionary.kt` with a link to
-the upstream document and, where the tool defines one, the allowed value range:
-
-- Box64: `docs/USAGE.md` and `docs/gen/usage.json` in `ptitSeb/box64`
-- FEX-Emu: `FEXCore/Source/Interface/Config/Config.json.in` and the FEX wiki
-- Wine: Wine environment variable wiki
-- DXVK: `doitsujin/dxvk` README
-- Mesa: `docs.mesa3d.org/envvars.html`, Turnip `TU_DEBUG` flags, Zink documentation
-- Vulkan loader: `VK_DRIVER_FILES` (the loader documents `VK_ICD_FILENAMES` as deprecated)
-
-`BOX64_PROFILE`, `GALLIUM_DRIVER`, `ZINK_DESCRIPTORS` and `MESA_GL_VERSION_OVERRIDE` are
-registered but not emitted by the generator. Zink and VirGL are experimental and are not
-wired in Phase 1.
+See [docs/detection-limits.md](docs/detection-limits.md) for what Android does not report, and
+[docs/environment-variables.md](docs/environment-variables.md) for the environment variable
+sources.
 
 ## Known limitations
 
-- No rootfs, Wine, Box64, FEX or Turnip binary is downloaded yet. The configuration describes
-  the layout that Phase 2 will create.
+- The runtime has never been installed or started on a phone. PRoot on Android 10+ with a
+  non-rooted app is the main open risk; the first real check is the "Test PRoot" button.
+- Alpine uses musl libc. Wine and Box64 need glibc or a full compatibility layer, so a Debian
+  arm64 rootfs is likely needed before Phase 3. The installer is written for a `.tar.gz`
+  rootfs and a hash in `AssetManifest`, so a different distro is an asset change, not a rewrite.
+- No Wine, Box64, FEX or Turnip binary is downloaded yet.
 - FEX is only selected when a runtime check reports an installed FEX binary. Otherwise the
   generator falls back to Box64 and says so.
-- Turnip is never activated without a successful Vulkan device enumeration.
-- GPU vendor detection is a heuristic on most devices. The UI shows whether the value is
-  detected or inferred.
-- `BOX64_LD_LIBRARY_PATH` and other rootfs path variables are not generated until Phase 2
-  fixes the root filesystem layout.
+- `BOX64_LD_LIBRARY_PATH` and other rootfs path variables are not generated yet.
 - The app has no game library, no launcher and no overlay yet.
 
 ## License
@@ -139,8 +164,8 @@ are separate programs with their own licenses; they are not part of this reposit
 
 ## Roadmap
 
-1. Architecture, hardware detection and configuration generation (this phase)
-2. Linux runtime, rootfs bootstrapper, resumable verified downloads, PRoot lifecycle
+1. Architecture, hardware detection and configuration generation (done)
+2. Linux runtime, rootfs bootstrapper, resumable verified downloads, PRoot lifecycle (done)
 3. Native graphics and display pipeline, Turnip integration, DXVK setup
 4. Compose console interface, library scanner, Room database, direct launching
 5. Quick access menu, performance HUD, virtual controller, gyroscope mapping
