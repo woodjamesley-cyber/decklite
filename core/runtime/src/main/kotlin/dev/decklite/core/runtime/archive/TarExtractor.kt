@@ -122,7 +122,16 @@ class TarExtractor {
                         if (Files.exists(target.toPath(), LinkOption.NOFOLLOW_LINKS)) {
                             Files.delete(target.toPath())
                         }
-                        Files.createLink(target.toPath(), linkSource.toPath())
+                        // Android never lets an untrusted app create a hard link:
+                        // SELinux has "neverallow all_untrusted_apps file_type:file link".
+                        // Linking throws EACCES on every device, so the shared inode is stored
+                        // as a second copy. Debian's /usr/bin/perl and /usr/bin/perl5.36.0 are
+                        // the only hard links in the pinned layer.
+                        linkSource.inputStream().use { input ->
+                            target.outputStream().use { output -> input.copyTo(output) }
+                        }
+                        target.setReadable(true, false)
+                        target.setExecutable(linkSource.canExecute(), false)
                         hardLinks++
                     }
                 }

@@ -13,8 +13,8 @@ android {
         applicationId = "dev.decklite"
         minSdk = 29
         targetSdk = 34
-        versionCode = 4
-        versionName = "1.0.0"
+        versionCode = 5
+        versionName = "1.0.1"
     }
 
     buildTypes {
@@ -57,6 +57,7 @@ dependencies {
     implementation(project(":core:config"))
     implementation(project(":core:hardware"))
     implementation(project(":core:runtime"))
+
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

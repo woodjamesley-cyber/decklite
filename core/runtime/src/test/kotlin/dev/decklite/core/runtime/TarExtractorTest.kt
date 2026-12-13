@@ -129,17 +129,21 @@ class TarExtractorTest {
     }
 
     @Test
-    fun `extracts a hard link inside the rootfs`() {
+    fun `stores a hard link as a copy because Android forbids hard links`() {
         val result = extract(
             listOf(
                 TarTestBuilder.Entry("./bin/", type = '5'),
-                TarTestBuilder.Entry("./bin/busybox", "content".toByteArray()),
+                TarTestBuilder.Entry("./bin/busybox", "content".toByteArray(), mode = 0b111101101),
                 TarTestBuilder.Entry("./bin/sh", type = '1', linkName = "./bin/busybox"),
             ),
         )
+        val root = File(temporary.root, "rootfs")
         assertEquals(1, result.hardLinks)
-        assertEquals("content", File(File(temporary.root, "rootfs"), "bin/sh").readText())
-        assertNotNull(File(File(temporary.root, "rootfs"), "bin/busybox").readText())
+        assertEquals("content", File(root, "bin/sh").readText())
+        assertNotNull(File(root, "bin/busybox").readText())
+        assertTrue(File(root, "bin/sh").canExecute())
+        // A copy, not the same inode: Files.isSameFile would throw or return false on Android.
+        assertTrue(Files.isSameFile(File(root, "bin/sh").toPath(), File(root, "bin/busybox").toPath()).not())
     }
 
     @Test
