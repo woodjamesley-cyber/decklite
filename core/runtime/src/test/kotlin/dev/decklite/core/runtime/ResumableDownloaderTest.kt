@@ -2,6 +2,7 @@ package dev.decklite.core.runtime
 
 import dev.decklite.core.runtime.asset.AssetKind
 import dev.decklite.core.runtime.asset.AssetSpec
+import dev.decklite.core.runtime.asset.RegistryCredentials
 import dev.decklite.core.runtime.net.ChecksumMismatchException
 import dev.decklite.core.runtime.net.DownloadProgress
 import dev.decklite.core.runtime.net.ResumableDownloader
@@ -25,13 +26,18 @@ class ResumableDownloaderTest {
     private fun sha256(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
-    private fun spec(bytes: ByteArray = payload, url: String) = AssetSpec(
+    private fun spec(
+        bytes: ByteArray = payload,
+        url: String,
+        credentials: RegistryCredentials? = null,
+    ) = AssetSpec(
         id = "test-rootfs",
         url = url,
         sha256 = sha256(bytes),
         sizeBytes = bytes.size.toLong(),
         fileName = "rootfs.tar.gz",
         kind = AssetKind.ROOTFS_TAR_GZ,
+        credentials = credentials,
     )
 
     private fun downloader(maxAttempts: Int = 3) = ResumableDownloader(
@@ -116,6 +122,44 @@ class ResumableDownloaderTest {
 
             assertEquals(first.absolutePath, second.absolutePath)
             assertEquals(requestsAfterFirst, server.rangeRequests.size)
+        }
+    }
+
+    @Test
+    fun `fetches a registry token and sends it with the blob`() = runBlocking {
+        TestAssetServer(payload).use { server ->
+            val directory = temporary.newFolder("registry")
+            val file = downloader().download(
+                spec(
+                    url = server.url,
+                    credentials = RegistryCredentials(server.tokenUrl, "library/debian"),
+                ),
+                directory,
+            )
+
+            assertTrue(file.readBytes().contentEquals(payload))
+            assertEquals("Bearer test-token", server.authorizationHeaders.last())
+        }
+    }
+
+    @Test
+    fun `a failed token request is reported`() = runBlocking {
+        TestAssetServer(payload).use { server ->
+            server.tokenFailureCode = 403
+            val directory = temporary.newFolder("registry-denied")
+            val error = runCatching {
+                downloader().download(
+                    spec(
+                        url = server.url,
+                        credentials = RegistryCredentials(server.tokenUrl, "library/debian"),
+                    ),
+                    directory,
+                )
+            }.exceptionOrNull()
+
+            assertTrue(error is java.io.IOException)
+            assertTrue(error!!.message!!.contains("403"))
+            assertFalse(File(directory, "rootfs.tar.gz").exists())
         }
     }
 
