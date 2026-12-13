@@ -25,12 +25,14 @@ binaries are packaged into the APK, but no device run has been done.
 
 ## What Phase 2 does
 
-- Downloads the pinned Alpine minirootfs over HTTPS with `Range` resume, retry and a SHA-256
-  check against the hash in `AssetManifest`. An interrupted download continues where it stopped.
+- Downloads the pinned Debian 12 (bookworm-slim) arm64 root filesystem from the Docker
+  registry: an anonymous pull token first, then the image layer blob, with `Range` resume,
+  retry and a SHA-256 check. The image is pinned by digest, so the bytes cannot change. An
+  interrupted download continues where it stopped.
 - Extracts the tarball with a streaming ustar/pax reader. Absolute paths, `..` escapes and
   writes through symlinks are rejected; device nodes are skipped and counted.
-- Installs into `rootfs/alpine.staging` first, writes `.decklite-install.json`, and only then
-  renames the directory to `rootfs/alpine`. A killed install never leaves a half rootfs that
+- Installs into `rootfs/guest.staging` first, writes `.decklite-install.json`, and only then
+  renames the directory to `rootfs/guest`. A killed install never leaves a half rootfs that
   looks ready; the next attempt discards the staging directory.
 - Checks free space before it starts and reports `NotInstalled`, `Ready` or `Broken` from the
   marker, including the manifest version.
@@ -73,8 +75,9 @@ The script downloads three pinned Termux debs, verifies their SHA-256 values, ex
 `app/src/main/jniLibs/arm64-v8a/`, all ignored by git. Without them the APK still builds, and
 `RuntimeManager` reports `Broken` with the missing file names.
 
-Pinned versions: PRoot 5.1.107.105, libtalloc 2.5.0, libandroid-shmem 0.7, Alpine minirootfs
-3.25.0 (aarch64). Their SHA-256 values are in `AssetManifest` and in the script.
+Pinned versions: PRoot 5.1.107.105, libtalloc 2.5.0, libandroid-shmem 0.7. The root filesystem
+is the arm64 layer of `debian:bookworm-slim`, pinned by image digest; its SHA-256 is in
+`AssetManifest`. The layer is 28.1 MB compressed and about 103 MB installed.
 
 The packaged ELF files have 16 KB `PT_LOAD` alignment, so they also load on Android 15
 devices with 16 KB pages. This was checked with `readelf`, not on such a device.
@@ -148,9 +151,8 @@ sources.
 
 - The runtime has never been installed or started on a phone. PRoot on Android 10+ with a
   non-rooted app is the main open risk; the first real check is the "Test PRoot" button.
-- Alpine uses musl libc. Wine and Box64 need glibc or a full compatibility layer, so a Debian
-  arm64 rootfs is likely needed before Phase 3. The installer is written for a `.tar.gz`
-  rootfs and a hash in `AssetManifest`, so a different distro is an asset change, not a rewrite.
+- The guest is Debian 12 arm64 with glibc. Wine will run as x86_64 under Box64, so Phase 3
+  adds the x86_64 Wine files to the same guest.
 - No Wine, Box64, FEX or Turnip binary is downloaded yet.
 - FEX is only selected when a runtime check reports an installed FEX binary. Otherwise the
   generator falls back to Box64 and says so.
