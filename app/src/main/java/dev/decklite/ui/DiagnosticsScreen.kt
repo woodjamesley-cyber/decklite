@@ -29,12 +29,16 @@ import dev.decklite.UiState
 import dev.decklite.core.config.model.HardwareProfile
 import dev.decklite.core.runtime.install.InstallProgress
 import dev.decklite.core.runtime.install.RuntimeState
+import dev.decklite.core.runtime.stack.StackProgress
+import dev.decklite.core.runtime.stack.StackState
 
 @Composable
 fun DiagnosticsScreen(viewModel: DeckLiteViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val runtime by viewModel.runtimeState.collectAsStateWithLifecycle()
     val installProgress by viewModel.installProgress.collectAsStateWithLifecycle()
+    val stack by viewModel.stackState.collectAsStateWithLifecycle()
+    val stackProgress by viewModel.stackProgress.collectAsStateWithLifecycle()
     val probeOutput by viewModel.probeOutput.collectAsStateWithLifecycle()
 
     MaterialTheme(colorScheme = darkColorScheme()) {
@@ -46,10 +50,14 @@ fun DiagnosticsScreen(viewModel: DeckLiteViewModel) {
                     state = current,
                     runtime = runtime,
                     installProgress = installProgress,
+                    stack = stack,
+                    stackProgress = stackProgress,
                     probeOutput = probeOutput,
                     onRefresh = viewModel::refresh,
                     onInstall = viewModel::installRuntime,
                     onProbe = viewModel::probeRuntime,
+                    onInstallStack = viewModel::installStack,
+                    onProbeWine = viewModel::probeWine,
                     onStop = viewModel::stopRuntime,
                 )
             }
@@ -110,6 +118,46 @@ private fun RuntimeSection(
 }
 
 @Composable
+private fun WineStackSection(
+    stack: StackState,
+    progress: StackProgress?,
+    onInstall: () -> Unit,
+    onProbe: () -> Unit,
+) = Column {
+    Section("Wine stack")
+    KeyValue(
+        "State",
+        when (stack) {
+            is StackState.Complete -> "ready (${stack.installed.size} components)"
+            is StackState.Incomplete -> "${stack.installed.size} installed, ${stack.missing.size} missing"
+        },
+    )
+    stack.installed.toSortedMap().forEach { (id, version) ->
+        KeyValue(id, version)
+    }
+    progress?.let { current ->
+        Text(
+            text = "${current.displayName}: ${current.phase.name.lowercase()} " +
+                "${(current.fraction * 100).toInt()}% ${current.detail}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = onInstall, enabled = progress == null) { Text("Install Wine stack") }
+        TextButton(onClick = onProbe, enabled = stack is StackState.Complete && progress == null) {
+            Text("Test Wine")
+        }
+    }
+    Text(
+        text = "Box64, x86_64 libraries and Wine are pinned downloads of about 137 MB; " +
+            "the matching DXVK build is added for this device.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
 private fun Loading() {
     Column(
         modifier = Modifier.fillMaxSize(),
@@ -135,10 +183,14 @@ private fun Profile(
     state: UiState.Ready,
     runtime: RuntimeState,
     installProgress: InstallProgress?,
+    stack: StackState,
+    stackProgress: StackProgress?,
     probeOutput: List<String>,
     onRefresh: () -> Unit,
     onInstall: () -> Unit,
     onProbe: () -> Unit,
+    onInstallStack: () -> Unit,
+    onProbeWine: () -> Unit,
     onStop: () -> Unit,
 ) {
     val profile = state.profile
@@ -176,6 +228,14 @@ private fun Profile(
                 onInstall = onInstall,
                 onProbe = onProbe,
                 onStop = onStop,
+            )
+        }
+        item {
+            WineStackSection(
+                stack = stack,
+                progress = stackProgress,
+                onInstall = onInstallStack,
+                onProbe = onProbeWine,
             )
         }
         item { Section("Detected hardware") }
