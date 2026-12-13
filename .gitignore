@@ -12,3 +12,7 @@ captures/
 *.keystore
 *.jks
 .kotlin/
+
+# PRoot binaries are fetched and verified by tools/fetch-runtime.sh, not stored in git.
+app/src/main/jniLibs/arm64-v8a/*.so
+app/src/main/jniLibs/arm64-v8a/*.txt

@@ -25,3 +25,4 @@ rootProject.name = "DeckLite"
 include(":app")
 include(":core:config")
 include(":core:hardware")
+include(":core:runtime")
