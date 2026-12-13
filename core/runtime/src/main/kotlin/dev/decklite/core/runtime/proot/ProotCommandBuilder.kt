@@ -46,6 +46,7 @@ class ProotCommandBuilder(
         command: List<String>,
         guestWorkingDirectory: String = "/root",
         options: ProotOptions = ProotOptions(),
+        extraEnvironment: Map<String, String> = emptyMap(),
     ): ProotInvocation {
         require(command.isNotEmpty()) { "A command is required" }
         require(guestWorkingDirectory.startsWith("/")) {
@@ -80,6 +81,11 @@ class ProotCommandBuilder(
             "LANG" to "C.UTF-8",
         )
 
+        extraEnvironment.toSortedMap().forEach { (name, value) ->
+            require(name.matches(ENV_NAME)) { "Invalid environment name '$name'" }
+            environment[name] = value
+        }
+
         return ProotInvocation(
             argv = argv.toList(),
             environment = environment,
@@ -96,5 +102,7 @@ class ProotCommandBuilder(
 
         /** Switch that must exist in the packaged binary for the generated command line. */
         const val REQUIRED_SWITCH = "--kill-on-exit"
+
+        private val ENV_NAME = Regex("[A-Za-z_][A-Za-z0-9_]*")
     }
 }
