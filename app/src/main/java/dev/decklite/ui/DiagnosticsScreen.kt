@@ -17,6 +17,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -71,6 +73,7 @@ private fun RuntimeSection(
     onProbe: () -> Unit,
     onStop: () -> Unit,
 ) = Column {
+    val clipboard = LocalClipboardManager.current
     ConsoleSection("Linux runtime")
     val installed = runtime is RuntimeState.Ready
     ConsoleKeyValue(
@@ -104,8 +107,17 @@ private fun RuntimeSection(
             Text("Test PRoot")
         }
         TextButton(onClick = onStop, enabled = installProgress == null) { Text("Stop") }
+        TextButton(
+            onClick = {
+                val broken = (runtime as? RuntimeState.Broken)?.reason
+                clipboard.setText(AnnotatedString((listOfNotNull(broken) + probeOutput).joinToString("\n")))
+            },
+            enabled = probeOutput.isNotEmpty() || runtime is RuntimeState.Broken,
+        ) {
+            Text("Copy error")
+        }
     }
-    probeOutput.takeLast(8).forEach { line ->
+    probeOutput.takeLast(40).forEach { line ->
         Text(
             text = line,
             fontFamily = FontFamily.Monospace,
