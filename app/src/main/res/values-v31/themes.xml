@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12 and newer draw the system splash screen from these attributes. -->
+    <style name="Theme.DeckLite" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@drawable/splash_background</item>
+        <item name="android:statusBarColor">@color/decklite_background</item>
+        <item name="android:navigationBarColor">@color/decklite_background</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowSplashScreenBackground">@color/decklite_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_decklite_splash</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/decklite_background</item>
+    </style>
+</resources>

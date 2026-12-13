@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      The launch window shows the logo at once, before Compose draws its first frame.
+      The Compose boot screen then takes over with the same colour, so the hand-over
+      does not flash.
+    -->
+    <style name="Theme.DeckLite" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@drawable/splash_background</item>
+        <item name="android:statusBarColor">@color/decklite_background</item>
+        <item name="android:navigationBarColor">@color/decklite_background</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>
