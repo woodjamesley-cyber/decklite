@@ -32,7 +32,8 @@ data class ProotOptions(
  *
  * PRoot's built-in loader path points at the Termux prefix, so `PROOT_LOADER` must always be
  * set to the loader that this APK ships. `PROOT_TMP_DIR` keeps PRoot's temporary files inside
- * app storage.
+ * app storage. `LD_LIBRARY_PATH` points at the native library directory so the Android linker
+ * finds the packaged `libtalloc.so` and `libandroid-shmem.so`.
  */
 class ProotCommandBuilder(
     private val prootBinary: File,
@@ -75,6 +76,10 @@ class ProotCommandBuilder(
         val environment = linkedMapOf(
             "PROOT_LOADER" to loaderBinary.absolutePath,
             "PROOT_TMP_DIR" to tmpDir.absolutePath,
+            // The packaged proot links libtalloc.so and libandroid-shmem.so. Its own RUNPATH
+            // points at the Termux prefix, which does not exist here, so the app's native
+            // library directory must be on the search path.
+            "LD_LIBRARY_PATH" to prootBinary.absoluteFile.parent,
             "HOME" to "/root",
             "PATH" to "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
             "TERM" to "xterm-256color",

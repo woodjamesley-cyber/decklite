@@ -9,6 +9,7 @@ import dev.decklite.core.runtime.net.ResumableDownloader
 import dev.decklite.core.runtime.process.ManagedProcess
 import dev.decklite.core.runtime.process.ProcessRunner
 import dev.decklite.core.runtime.proot.ProotCommandBuilder
+import dev.decklite.core.runtime.session.GuestSession
 import dev.decklite.core.runtime.stack.StackInstaller
 import dev.decklite.core.runtime.stack.StackManifest
 import dev.decklite.core.runtime.stack.StackGuestPaths
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 data class ProbeResult(
@@ -38,11 +40,11 @@ data class ProbeResult(
  * it, instead of a generic error. Only one install can run at a time.
  */
 class RuntimeManager(
-    private val layout: RuntimeLayout,
+    override val layout: RuntimeLayout,
     private val installer: RuntimeInstaller,
     private val runner: ProcessRunner,
     private val scope: CoroutineScope,
-) {
+) : GuestSession {
 
     private val installMutex = Mutex()
     private val running = LinkedHashMap<String, ManagedProcess>()
@@ -73,9 +75,12 @@ class RuntimeManager(
             val result = try {
                 installer.install(onProgress)
             } catch (error: Exception) {
-                val broken = RuntimeState.Broken(error.message ?: error.javaClass.simpleName)
-                _state.value = broken
-                return broken
+                // A failed download is not a broken install. Recompute the real state, so a
+                // device that is already installed keeps reporting Ready and the user can
+                // retry the network step without a misleading "broken" label.
+                val current = installer.status()
+                _state.value = current
+                throw error
             }
             _state.value = result
             return result
@@ -141,6 +146,38 @@ class RuntimeManager(
         return ProbeResult(exit, process.output.value)
     }
 
+    /**
+     * Runs one command inside the guest and waits for it, with an optional timeout.
+     * Used by the Wine prefix and the display setup, which are short one-shot steps.
+     */
+    override suspend fun runGuest(
+        command: List<String>,
+        extraEnvironment: Map<String, String>,
+        timeoutMillis: Long,
+    ): ProbeResult {
+        if (_state.value !is RuntimeState.Ready) {
+            return ProbeResult(-1, listOf("The Linux runtime is not installed"))
+        }
+        val process = start(command, "command", extraEnvironment)
+            ?: return ProbeResult(-1, listOf("Cannot start PRoot"))
+        val exit = if (timeoutMillis > 0) {
+            withTimeoutOrNull(timeoutMillis) { process.awaitExit() }
+                ?: run {
+                    process.stop()
+                    process.awaitExit()
+                    -2
+                }
+        } else {
+            process.awaitExit()
+        }
+        running.remove("command")
+        val output = process.output.value
+        return ProbeResult(
+            exitCode = exit,
+            output = if (exit == -2) output + "Command timed out after ${timeoutMillis / 1000} s" else output,
+        )
+    }
+
     /** Runs a command inside the installed root filesystem and returns its output. */
     suspend fun probe(): ProbeResult {
         val state = refresh()
@@ -153,6 +190,12 @@ class RuntimeManager(
         running.remove("probe")
         return ProbeResult(exit, process.output.value)
     }
+
+    override fun startBackground(
+        command: List<String>,
+        logName: String,
+        extraEnvironment: Map<String, String>,
+    ): Boolean = start(command, logName, extraEnvironment) != null
 
     fun start(
         command: List<String>,
@@ -187,6 +230,8 @@ class RuntimeManager(
     }
 
     companion object {
+        const val DEFAULT_COMMAND_TIMEOUT_MS = 600_000L
+
         fun create(context: Context): RuntimeManager {
             val layout = RuntimeLayout(
                 baseDir = context.filesDir,
