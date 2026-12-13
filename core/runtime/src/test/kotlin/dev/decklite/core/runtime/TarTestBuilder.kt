@@ -2,6 +2,7 @@ package dev.decklite.core.runtime
 
 import java.io.ByteArrayOutputStream
 import java.util.zip.GZIPOutputStream
+import org.tukaani.xz.XZOutputStream
 
 /**
  * Builds small ustar archives for tests. The format matches what GNU tar and Alpine's
@@ -21,6 +22,13 @@ object TarTestBuilder {
         val raw = tar(entries)
         val compressed = ByteArrayOutputStream()
         GZIPOutputStream(compressed).use { it.write(raw) }
+        return compressed.toByteArray()
+    }
+
+    fun tarXz(entries: List<Entry>): ByteArray {
+        val raw = tar(entries)
+        val compressed = ByteArrayOutputStream()
+        XZOutputStream(compressed, org.tukaani.xz.LZMA2Options()).use { it.write(raw) }
         return compressed.toByteArray()
     }
 
