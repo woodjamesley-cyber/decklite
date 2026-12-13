@@ -10,12 +10,12 @@ data class RuntimeLayout(
     val baseDir: File,
     val nativeLibraryDir: File,
 ) {
-    val rootfsDir: File = File(baseDir, "rootfs/alpine")
-    val stagingDir: File = File(baseDir, "rootfs/alpine.staging")
+    val rootfsDir: File = File(baseDir, "rootfs/guest")
+    val stagingDir: File = File(baseDir, "rootfs/guest.staging")
     val downloadsDir: File = File(baseDir, "downloads")
     val tmpDir: File = File(baseDir, "runtime/tmp")
     val logsDir: File = File(baseDir, "logs")
-    val markerFile: File = File(baseDir, "rootfs/alpine.installed.json")
+    val markerFile: File = File(baseDir, "rootfs/guest.installed.json")
     val guestHomeDir: File = File(baseDir, "guest-home")
 
     /** PRoot is executed from the native library directory; Android blocks execution from data. */

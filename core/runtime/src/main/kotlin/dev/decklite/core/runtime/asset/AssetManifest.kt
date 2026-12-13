@@ -1,6 +1,25 @@
 package dev.decklite.core.runtime.asset
 
 /**
+ * Anonymous pull credentials for a container registry.
+ *
+ * The blob endpoint of a registry answers 401 without a bearer token even for public images,
+ * so the downloader asks [tokenUrl] first. The scope is the repository the token is valid for,
+ * for example `library/debian`.
+ */
+data class RegistryCredentials(
+    val tokenUrl: String,
+    val scope: String,
+) {
+    init {
+        require(tokenUrl.startsWith("https://") || tokenUrl.startsWith("http://")) {
+            "tokenUrl must be absolute, got '$tokenUrl'"
+        }
+        require(scope.isNotBlank()) { "scope must not be blank" }
+    }
+}
+
+/**
  * A downloadable runtime file. Every entry carries the SHA-256 published for that exact
  * file, so a download can never be installed without an integrity check.
  *
@@ -14,6 +33,7 @@ data class AssetSpec(
     val sizeBytes: Long,
     val fileName: String,
     val kind: AssetKind,
+    val credentials: RegistryCredentials? = null,
 ) {
     init {
         require(id.isNotBlank()) { "id must not be blank" }
@@ -40,25 +60,43 @@ enum class AssetKind {
 /**
  * Pinned runtime assets.
  *
- * The Alpine minirootfs is published by the Alpine Linux project on its CDN. The SHA-256
- * below is the digest of the exact file this version was tested with; a newer Alpine point
- * release is a new entry, not a silent replacement.
+ * The root filesystem is the arm64 layer of the official `debian:bookworm-slim` image. The
+ * image is pinned by digest, so the same layer bytes are served forever even when the tag
+ * moves to a newer build:
+ *
+ *  - image: `library/debian`, tag `bookworm-slim`, arm64 manifest
+ *    `sha256:2c7d65beae867ab7d97e2dac88cd42dc17224fe1bc8e763c350bc2ce34962a1f`
+ *  - single layer, `sha256:7f1aa0b5…c02f8e`, 28 144 305 bytes, gzip tar of 100 270 080 bytes
+ *
+ * The layer digest is both the blob path in the registry and the SHA-256 of the bytes, so the
+ * download is verified by the same value that identifies it.
  */
 object AssetManifest {
 
     /** Bump when the asset list or the install layout changes. Stored in the install marker. */
-    const val VERSION = "phase2-1"
+    const val VERSION = "phase2-2"
 
-    const val ROOTFS_ASSET_ID = "alpine-minirootfs-3.25.0-aarch64"
+    const val ROOTFS_ASSET_ID = "debian-bookworm-slim-arm64"
+
+    /** Pinned image reference, kept for documentation and diagnostics. */
+    const val ROOTFS_IMAGE =
+        "library/debian@sha256:2c7d65beae867ab7d97e2dac88cd42dc17224fe1bc8e763c350bc2ce34962a1f"
+
+    const val ROOTFS_LAYER_DIGEST =
+        "7f1aa0b5c351d0542b2066749ed47608e5873bcdd1fd14f4df6f0a05cac02f8e"
 
     val ROOTFS = AssetSpec(
         id = ROOTFS_ASSET_ID,
-        url = "https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/aarch64/" +
-            "alpine-minirootfs-3.25.0-aarch64.tar.gz",
-        sha256 = "d5b86450b26f7c28fd3a9384615e5b7054d1fb16addcabd8444478598dfb7672",
-        sizeBytes = 4_043_683,
-        fileName = "alpine-minirootfs-3.25.0-aarch64.tar.gz",
+        url = "https://registry-1.docker.io/v2/library/debian/blobs/sha256:$ROOTFS_LAYER_DIGEST",
+        sha256 = ROOTFS_LAYER_DIGEST,
+        sizeBytes = 28_144_305,
+        fileName = "debian-bookworm-slim-arm64.tar.gz",
         kind = AssetKind.ROOTFS_TAR_GZ,
+        credentials = RegistryCredentials(
+            tokenUrl = "https://auth.docker.io/token?service=registry.docker.io" +
+                "&scope=repository:library/debian:pull",
+            scope = "library/debian",
+        ),
     )
 
     val ALL: List<AssetSpec> = listOf(ROOTFS)
