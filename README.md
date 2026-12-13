@@ -3,14 +3,14 @@
 DeckLite is an open Android front end for running Windows games on ARM64 Android handhelds
 and phones. It is built for 4 GB–6 GB budget devices, not flagships.
 
-**Status: v1.0.0 development build.** The app now installs a Debian 12 guest, the Wine stack,
+**Status: v1.0.2 development build.** The app installs a Debian 12 guest, the Wine stack,
 a Wine prefix with DXVK, and the Windows Steam client. It shows Steam on a virtual X screen, so
 you can sign in with Steam's own QR code, and it lists the games Steam has installed. It has a
 boot screen, a logo and a three-tab console UI.
 
-**Nothing in this project has been run on a phone yet.** It builds, 131 unit tests pass, and
-the downloads were checked against their pinned hashes on a JVM. PRoot, Box64, Wine, Xvfb and
-Steam are unverified on real hardware. Treat this as a development build.
+**Nothing in this project has been run on a phone yet.** It builds, 132 unit tests pass, and the
+pinned Debian layer is unpacked by a test (3262 files, 505 symlinks, 2 hard links). PRoot, Box64,
+Wine, Xvfb and Steam are unverified on real hardware. Treat this as a development build.
 
 ## What this build does
 
@@ -48,6 +48,14 @@ of installed Steam plus the Debian display packages.
   `.exe` launcher yet.
 - Steam has no versioned installer. Its URL is pinned, its bytes are not; see
   [docs/steam.md](docs/steam.md).
+
+## Fixes in v1.0.2
+
+| Problem | Fix |
+| --- | --- |
+| Runtime install failed at `usr/bin/perl5.36.0 -> usr/bin/perl` | Android forbids hard links for apps (SELinux `neverallow`). The unpacker now stores a hard-linked entry as a second copy. A test unpacks the real layer. |
+| `apt`/`dpkg` would fail on any guest hard link | PRoot now runs with `--link2symlink` by default. |
+| The error text was cut off in Diagnostics | The full log is shown and a **Copy error** button copies it. |
 
 ## Fixes in v1.0.0
 
