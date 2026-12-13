@@ -15,9 +15,9 @@ class InsufficientStorageException(message: String) : IOException(message)
 /**
  * Installs the Linux root filesystem.
  *
- * The install is staged: the archive is unpacked into `rootfs/alpine.staging`, the result is
+ * The install is staged: the archive is unpacked into `rootfs/guest.staging`, the result is
  * validated, a marker file is written, and only then is the staging directory renamed to
- * `rootfs/alpine`. A crash or a cancelled download therefore never leaves a half written
+ * `rootfs/guest`. A crash or a cancelled download therefore never leaves a half written
  * rootfs in place; the next run deletes the staging directory and starts again.
  */
 class RuntimeInstaller(
@@ -94,8 +94,8 @@ class RuntimeInstaller(
         if (!File(layout.rootfsDir, "etc/os-release").isFile) {
             return RuntimeState.Broken("The root filesystem is incomplete: etc/os-release is missing.")
         }
-        if (!File(layout.rootfsDir, "bin").isDirectory) {
-            return RuntimeState.Broken("The root filesystem is incomplete: bin/ is missing.")
+        if (!File(layout.rootfsDir, "bin/sh").exists()) {
+            return RuntimeState.Broken("The root filesystem is incomplete: bin/sh is missing.")
         }
         return RuntimeState.Ready(marker)
     }
@@ -109,7 +109,7 @@ class RuntimeInstaller(
     }
 
     private fun validateRootfs(root: File) {
-        val required = listOf("etc/os-release", "etc/passwd", "bin/busybox")
+        val required = listOf("etc/os-release", "etc/passwd", "bin/sh")
         required.forEach { relative ->
             if (!File(root, relative).isFile) {
                 throw IOException("Extracted root filesystem is missing $relative")
