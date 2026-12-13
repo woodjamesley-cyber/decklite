@@ -31,11 +31,14 @@ class RuntimeInstallerTest {
     private val rootfsBytes: ByteArray = TarTestBuilder.tarGz(
         listOf(
             TarTestBuilder.Entry("./etc/", type = '5'),
-            TarTestBuilder.Entry("./etc/os-release", "NAME=\"Alpine Linux\"\n".toByteArray()),
+            TarTestBuilder.Entry("./etc/os-release", "NAME=\"Debian GNU/Linux\"\n".toByteArray()),
             TarTestBuilder.Entry("./etc/passwd", "root:x:0:0:root:/root:/bin/sh\n".toByteArray()),
-            TarTestBuilder.Entry("./bin/", type = '5'),
-            TarTestBuilder.Entry("./bin/busybox", "\u007fELF-placeholder".toByteArray(), mode = 0b111101101),
-            TarTestBuilder.Entry("./bin/sh", type = '2', linkName = "/bin/busybox"),
+            TarTestBuilder.Entry("./usr/", type = '5'),
+            TarTestBuilder.Entry("./usr/bin/", type = '5'),
+            TarTestBuilder.Entry("./usr/bin/dash", "\u007fELF-placeholder".toByteArray(), mode = 0b111101101),
+            TarTestBuilder.Entry("./usr/bin/sh", type = '2', linkName = "dash"),
+            // Debian ships a merged /usr: /bin is a symlink to usr/bin.
+            TarTestBuilder.Entry("./bin", type = '2', linkName = "usr/bin"),
         ),
     )
 
